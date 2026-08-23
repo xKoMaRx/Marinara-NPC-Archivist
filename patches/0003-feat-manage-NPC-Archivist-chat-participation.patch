@@ -1,0 +1,206 @@
+From d27deff9ff2a47594dcd5698373a3379c955bd8b Mon Sep 17 00:00:00 2001
+From: xKoMaRx <22979154+xKoMaRx@users.noreply.github.com>
+Date: Sun, 23 Aug 2026 22:50:22 +0200
+Subject: [PATCH] feat: manage NPC Archivist chat participation
+
+---
+ CHANGELOG.md                                  |  2 +-
+ .../modals/CharacterCardCreateModal.tsx       | 38 ++++++++++++++++
+ packages/client/src/hooks/use-generate.ts     | 45 +++++++++++++++++++
+ .../client/src/localization/locales/en.json   |  2 +
+ packages/shared/src/types/agent.ts            |  2 +
+ 5 files changed, 88 insertions(+), 1 deletion(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 66734a761..b6b58b256 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,7 +6,7 @@ This file is the release-notes source of truth for Marinara Engine. Reuse these
+ 
+ ### Added
+ 
+-- Added the optional NPC Archivist Agent workflow: grounded Roleplay, summary, lorebook, and tracker context can now produce editable Character Card V2 proposals, while duplicate checks and an explicit review modal keep new identities out of the library until the user approves them; approved cards can automatically receive an AI-generated avatar (#5456, Pasta-Devs/Marinara-Agents#532).
++- Added the optional NPC Archivist Agent workflow: grounded Roleplay, summary, lorebook, and tracker context can now produce editable Character Card V2 proposals, while duplicate checks and an explicit review modal keep new identities out of the library until the user approves them; approved cards can automatically receive an AI-generated avatar, join the current chat, and become inactive when they leave the scene (#5456, Pasta-Devs/Marinara-Agents#532).
+ - Active Memory Nag packages now get a standalone Roleplay Agents settings section; inactive Memory Nag remains in Tracker Agents for initial setup and tracker scheduling (#5440, Pasta-Devs/Marinara-Agents#518).
+ - Pull requests and scheduled security audits now run the focused import, sandbox, host-authentication, and runtime-integrity regression lane, while the new security policy provides private vulnerability reporting without changing Marinara's local-first capabilities (#5436).
+ - Game setup's Review Starting Widgets step can now add, rename, re-icon, retype, duplicate, and fully edit proposed widgets before the first turn (#5426).
+diff --git a/packages/client/src/components/modals/CharacterCardCreateModal.tsx b/packages/client/src/components/modals/CharacterCardCreateModal.tsx
+index 6270b2ea4..9a02dddad 100644
+--- a/packages/client/src/components/modals/CharacterCardCreateModal.tsx
++++ b/packages/client/src/components/modals/CharacterCardCreateModal.tsx
+@@ -1,4 +1,5 @@
+ import { useEffect, useMemo, useState } from "react";
++import { useQueryClient } from "@tanstack/react-query";
+ import { AlertCircle, Check, FilePlus2, Loader2, RefreshCw, X } from "lucide-react";
+ import type { CharacterData } from "@marinara-engine/shared";
+ import { useTranslation } from "react-i18next";
+@@ -7,6 +8,7 @@ import { api } from "../../lib/api-client";
+ import { useAgentConfigs } from "../../hooks/use-agents";
+ import { useCreateCharacter, useUploadAvatar } from "../../hooks/use-characters";
+ import { useGenerate } from "../../hooks/use-generate";
++import { chatKeys } from "../../hooks/use-chats";
+ import { useAgentStore } from "../../stores/agent.store";
+ import { useUIStore } from "../../stores/ui.store";
+ import { Modal } from "../ui/Modal";
+@@ -21,6 +23,7 @@ type CreatePhase = "card" | "avatar" | null;
+ type CharacterListRow = { data?: unknown; name?: string };
+ type CreatedCharacter = { id: string };
+ type AvatarGenerationResponse = { image: string };
++type ChatMembership = { characterIds?: string[]; metadata?: Record<string, unknown> };
+ 
+ const EDITABLE_FIELDS = [
+   "description",
+@@ -56,6 +59,7 @@ function normalizeName(value: string): string {
+ 
+ export function CharacterCardCreateModal({ open, onClose }: Props) {
+   const { t } = useTranslation();
++  const queryClient = useQueryClient();
+   const pending = useAgentStore((state) => state.pendingCardCreates);
+   const dismiss = useAgentStore((state) => state.dismissPendingCardCreate);
+   const entry = pending[0] ?? null;
+@@ -135,6 +139,27 @@ export function CharacterCardCreateModal({ open, onClose }: Props) {
+     return rows.some((row) => normalizeName(parseRowName(row)) === normalized);
+   };
+ 
++  const attachManagedCharacter = async (characterId: string) => {
++    const chat = await api.get<ChatMembership>(`/chats/${entry.chatId}`);
++    const characterIds = Array.isArray(chat.characterIds) ? chat.characterIds : [];
++    if (!characterIds.includes(characterId)) {
++      await api.patch(`/chats/${entry.chatId}`, { characterIds: [...characterIds, characterId] });
++    }
++    const metadata = chat.metadata && typeof chat.metadata === "object" ? chat.metadata : {};
++    const managedIds = Array.isArray(metadata.npcArchivistManagedCharacterIds)
++      ? metadata.npcArchivistManagedCharacterIds.filter((id): id is string => typeof id === "string")
++      : [];
++    const inactiveIds = Array.isArray(metadata.inactiveCharacterIds)
++      ? metadata.inactiveCharacterIds.filter((id): id is string => typeof id === "string" && id !== characterId)
++      : [];
++    await api.patch(`/chats/${entry.chatId}/metadata`, {
++      npcArchivistManagedCharacterIds: Array.from(new Set([...managedIds, characterId])),
++      inactiveCharacterIds: inactiveIds,
++    });
++    await queryClient.invalidateQueries({ queryKey: chatKeys.detail(entry.chatId) });
++    await queryClient.invalidateQueries({ queryKey: chatKeys.list() });
++  };
++
+   const handleCreate = async () => {
+     const name = draft.name.trim();
+     if (!name) {
+@@ -176,6 +201,19 @@ export function CharacterCardCreateModal({ open, onClose }: Props) {
+           );
+         }
+       }
++      try {
++        await attachManagedCharacter(created.id);
++      } catch (membershipError) {
++        toast.warning(
++          t("ui.modals.charactercardcreatemodal.createdButNotAddedToChat", {
++            name,
++            error:
++              membershipError instanceof Error
++                ? membershipError.message
++                : t("ui.modals.charactercardcreatemodal.chatMembershipUpdateFailed"),
++          }),
++        );
++      }
+       closeAndAdvance();
+     } catch (err) {
+       setError(err instanceof Error ? err.message : t("ui.modals.charactercardcreatemodal.createFailed"));
+diff --git a/packages/client/src/hooks/use-generate.ts b/packages/client/src/hooks/use-generate.ts
+index e70c9117e..3293e99fe 100644
+--- a/packages/client/src/hooks/use-generate.ts
++++ b/packages/client/src/hooks/use-generate.ts
+@@ -584,6 +584,45 @@ function buildPendingCardCreates(
+   }));
+ }
+ 
++async function applyNpcArchivistParticipation(qc: QueryClient, chatId: string, rawData: unknown): Promise<void> {
++  const data = rawData && typeof rawData === "object" ? (rawData as Record<string, unknown>) : null;
++  if (!data || !Array.isArray(data.presentCharacterIds)) return;
++  const chat = await api.get<Chat>(`/chats/${chatId}`);
++  const characterIds = Array.isArray(chat.characterIds) ? chat.characterIds : [];
++  const metadata =
++    chat.metadata && typeof chat.metadata === "object" && !Array.isArray(chat.metadata)
++      ? (chat.metadata as Record<string, unknown>)
++      : {};
++  const managedIds = Array.isArray(metadata.npcArchivistManagedCharacterIds)
++    ? metadata.npcArchivistManagedCharacterIds.filter(
++        (id): id is string => typeof id === "string" && characterIds.includes(id),
++      )
++    : [];
++  if (managedIds.length === 0) return;
++
++  const reportedPresent = new Set(
++    data.presentCharacterIds.filter((id): id is string => typeof id === "string" && characterIds.includes(id)),
++  );
++  const managed = new Set(managedIds);
++  const existingInactive = Array.isArray(metadata.inactiveCharacterIds)
++    ? metadata.inactiveCharacterIds.filter((id): id is string => typeof id === "string" && characterIds.includes(id))
++    : [];
++  const nextInactive = new Set(existingInactive.filter((id) => !managed.has(id)));
++  for (const id of managedIds) {
++    if (!reportedPresent.has(id)) nextInactive.add(id);
++  }
++  const inactiveCharacterIds = characterIds.filter((id) => nextInactive.has(id));
++  if (
++    inactiveCharacterIds.length === existingInactive.length &&
++    inactiveCharacterIds.every((id, index) => id === existingInactive[index])
++  ) {
++    return;
++  }
++  await api.patch(`/chats/${chatId}/metadata`, { inactiveCharacterIds });
++  await qc.invalidateQueries({ queryKey: chatKeys.detail(chatId) });
++  await qc.invalidateQueries({ queryKey: chatKeys.list() });
++}
++
+ function readAgentWriteApprovalProposal(
+   raw: unknown,
+   fallback?: { chatId?: string; agentType?: string | null; agentName?: string },
+@@ -2039,6 +2078,9 @@ export function useGenerate() {
+                   .catch((err) => console.warn("[Agent] Failed to build card update entry:", err));
+               }
+               if (result.success && result.resultType === "character_card_create") {
++                void applyNpcArchivistParticipation(qc, params.chatId, result.data).catch((err) =>
++                  console.warn("[NPC Archivist] Failed to update chat participation:", err),
++                );
+                 const pendingEntries = buildPendingCardCreates(
+                   qc,
+                   params.chatId,
+@@ -3572,6 +3614,9 @@ export function useGenerate() {
+                   .catch((err) => console.warn("[Agent] Failed to build card update entry:", err));
+               }
+               if (result.success && result.resultType === "character_card_create") {
++                void applyNpcArchivistParticipation(qc, chatId, result.data).catch((err) =>
++                  console.warn("[NPC Archivist] Failed to update chat participation:", err),
++                );
+                 const pendingEntries = buildPendingCardCreates(
+                   qc,
+                   chatId,
+diff --git a/packages/client/src/localization/locales/en.json b/packages/client/src/localization/locales/en.json
+index 579acf216..422214bc7 100644
+--- a/packages/client/src/localization/locales/en.json
++++ b/packages/client/src/localization/locales/en.json
+@@ -5982,7 +5982,9 @@
+   "ui.modals.charactercardcreatemodal.appearance": "Appearance",
+   "ui.modals.charactercardcreatemodal.avatarGenerationFailed": "Avatar generation failed.",
+   "ui.modals.charactercardcreatemodal.backstory": "Backstory",
++  "ui.modals.charactercardcreatemodal.chatMembershipUpdateFailed": "The chat membership update failed.",
+   "ui.modals.charactercardcreatemodal.create": "Create character",
++  "ui.modals.charactercardcreatemodal.createdButNotAddedToChat": "Created {{name}}, but it could not be added to this chat: {{error}}",
+   "ui.modals.charactercardcreatemodal.createdWithAvatar": "Created {{name}} with an AI-generated avatar.",
+   "ui.modals.charactercardcreatemodal.createdWithoutAvatar": "Created {{name}}, but its avatar could not be generated: {{error}}",
+   "ui.modals.charactercardcreatemodal.createFailed": "Failed to create the character card.",
+diff --git a/packages/shared/src/types/agent.ts b/packages/shared/src/types/agent.ts
+index 5fc90359f..29ceb2ded 100644
+--- a/packages/shared/src/types/agent.ts
++++ b/packages/shared/src/types/agent.ts
+@@ -904,4 +904,6 @@ export interface CharacterCardCreateProposal {
+ /** Data shape for a character_card_create agent result. */
+ export interface CharacterCardCreateResult {
+   proposals: CharacterCardCreateProposal[];
++  /** Attached characters visibly participating in the latest scene. */
++  presentCharacterIds?: string[];
+ }
+-- 
+2.53.0.windows.2
+
