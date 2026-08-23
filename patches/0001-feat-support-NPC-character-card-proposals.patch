@@ -1,0 +1,833 @@
+From a7b07ee909ad12d84b55cb192578fa55719d3813 Mon Sep 17 00:00:00 2001
+From: xKoMaRx <22979154+xKoMaRx@users.noreply.github.com>
+Date: Sun, 23 Aug 2026 21:00:25 +0200
+Subject: [PATCH] feat: support NPC character card proposals
+
+---
+ CHANGELOG.md                                  |   1 +
+ README.md                                     |   2 +-
+ docs/agents/approvals-and-agent-suite.md      |   2 +
+ docs/agents/built-in-agents.md                |   8 +
+ .../src/components/agents/AgentEditor.tsx     |  15 +-
+ .../src/components/layout/ModalRenderer.tsx   |   6 +
+ .../modals/CharacterCardCreateModal.tsx       | 296 ++++++++++++++++++
+ packages/client/src/hooks/use-generate.ts     |  91 +++++-
+ packages/client/src/lib/agent-cadence.ts      |   8 +
+ .../client/src/localization/locales/en.json   |  24 ++
+ packages/client/src/stores/agent.store.ts     |  23 ++
+ .../src/services/agents/agent-executor.ts     |  13 +-
+ packages/shared/src/types/agent.ts            |  16 +
+ .../regressions/agent-runtime.regression.ts   |   1 +
+ 14 files changed, 497 insertions(+), 9 deletions(-)
+ create mode 100644 packages/client/src/components/modals/CharacterCardCreateModal.tsx
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 9d9e40c1c..c1df529e7 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,7 @@ This file is the release-notes source of truth for Marinara Engine. Reuse these
+ 
+ ### Added
+ 
++- Added the optional NPC Archivist Agent workflow: grounded Roleplay, summary, lorebook, and tracker context can now produce editable Character Card V2 proposals, while duplicate checks and an explicit review modal keep new identities out of the library until the user approves them (#5456, Pasta-Devs/Marinara-Agents#532).
+ - Active Memory Nag packages now get a standalone Roleplay Agents settings section; inactive Memory Nag remains in Tracker Agents for initial setup and tracker scheduling (#5440, Pasta-Devs/Marinara-Agents#518).
+ - Pull requests and scheduled security audits now run the focused import, sandbox, host-authentication, and runtime-integrity regression lane, while the new security policy provides private vulnerability reporting without changing Marinara's local-first capabilities (#5436).
+ - Game setup's Review Starting Widgets step can now add, rename, re-icon, retype, duplicate, and fully edit proposed widgets before the first turn (#5426).
+diff --git a/README.md b/README.md
+index f674beebb..186830807 100644
+--- a/README.md
++++ b/README.md
+@@ -154,7 +154,7 @@ Character expression sprites with automatic emotion switching, custom scene back
+ 
+ An optional one-click catalog of 33 first-party agents and feature packages. Fresh installs stay lightweight with no bundled agents. Open **Agents → Download Agents** to install only what you want or uninstall packages you no longer need. When a compatible update appears, Marinara asks before downloading it. Choosing **No** keeps the installed version and leaves **Update** available in Download Agents for later; installed packages also remain available while the server is offline. Existing installations retain their agents during Engine upgrades. Stable Engine builds use the released Agent catalog, while git installations on the Engine `staging` update channel automatically use the matching Marinara-Agents `staging` catalog and artifacts for testing. Package sources, artifacts, and the complete catalog are published in [Pasta-Devs/Marinara-Agents](https://github.com/Pasta-Devs/Marinara-Agents). You can also create custom Agents. External Agent imports require the **Allow custom Agent imports** Danger Zone toggle and an explicit capability review; official downloads and Agents you create yourself are unaffected.
+ 
+-- **Writer Agents:** Prose Guardian, Continuity Checker, Narrative Director, Knowledge Retrieval, Knowledge Router, and Card Evolution Auditor.
++- **Writer Agents:** Prose Guardian, Continuity Checker, Narrative Director, Knowledge Retrieval, Knowledge Router, Card Evolution Auditor, and NPC Archivist.
+ - **Tracker Agents:** World State, Expression Engine, Quest Tracker, Background, Character Tracker, Persona Stats, Custom Tracker, Inventory Tracker, and World Maps.
+ - **Misc Agents:** Echo Chamber, Noodle, Illustrator, Lorebook Keeper, Long-Term Memory, Combat, Immersive HTML, Music DJ, Haptic Feedback, CYOA Choices, Storyboard, Calls, UNO, Chess, Poker, 8-Ball Pool, Tic-Tac-Toe, and Rock-Paper-Scissors.
+ 
+diff --git a/docs/agents/approvals-and-agent-suite.md b/docs/agents/approvals-and-agent-suite.md
+index a70b861a2..16df487cc 100644
+--- a/docs/agents/approvals-and-agent-suite.md
++++ b/docs/agents/approvals-and-agent-suite.md
+@@ -39,6 +39,8 @@ If more than one proposal is waiting, the window shows how many are still queued
+ 
+ The **Card Evolution Auditor** agent can suggest edits to character-card fields based on what happened during roleplay. Conversation mode's built-in `update_about_me` tool can also propose a public About Me change. Neither path edits your card on its own; both open the **Review Character Card Updates** window so you decide.
+ 
++The **NPC Archivist** agent follows the same approval boundary for new identities. It may draft a complete card from grounded Roleplay, summary, lorebook, and tracker context, but the draft stays outside your library until you review and create it in the **Review New Character Card** window.
++
+ The window lists each proposed edit. For every edit you see:
+ 
+ - The card field it touches (for example description, personality, or appearance).
+diff --git a/docs/agents/built-in-agents.md b/docs/agents/built-in-agents.md
+index 1bc05a947..9e82c7f39 100644
+--- a/docs/agents/built-in-agents.md
++++ b/docs/agents/built-in-agents.md
+@@ -44,6 +44,14 @@ Watches how a character changes during play and suggests edits to that character
+ - **Where it works**: Roleplay.
+ - **Key settings**: it runs once every 8 user and assistant messages by default. See [Agent approvals and the Agent Suite](approvals-and-agent-suite.md).
+ 
++### NPC Archivist
++
++Finds named, established NPCs in Roleplay history, summaries, active lorebook context, and tracker continuity, then drafts complete reusable character cards. It skips incidental or speculative characters and never saves a card automatically. Every candidate opens the **Review New Character Card** window, where you can inspect the grounding evidence, edit every important field, create the card, regenerate the proposal, or reject it. Marinara checks the character library again before creation and blocks an exact duplicate name.
++
++- **Phase**: Post-Processing.
++- **Where it works**: Roleplay.
++- **Key settings**: it runs once every 8 user and assistant messages by default. Higher intervals reduce cost and give NPCs more time to become established.
++
+ ### Narrative Director
+ 
+ Creates a one-time nudge for the story only when you ask for it. When this agent is active in a Roleplay chat, a **Push Story** button appears above the message box. Click it to arm the next reply, which then advances the plot or introduces a surprise.
+diff --git a/packages/client/src/components/agents/AgentEditor.tsx b/packages/client/src/components/agents/AgentEditor.tsx
+index 7fbf7bb6b..bfa0bf2b9 100644
+--- a/packages/client/src/components/agents/AgentEditor.tsx
++++ b/packages/client/src/components/agents/AgentEditor.tsx
+@@ -1079,6 +1079,7 @@ export function AgentEditor() {
+   // Card Evolution Auditor agent — run interval setting
+   const isCardEvolutionAuditorAgent =
+     agentDetailId === "card-evolution-auditor" || dbConfig?.type === "card-evolution-auditor";
++  const isNpcArchivistAgent = agentDetailId === "npc-archivist" || dbConfig?.type === "npc-archivist";
+ 
+   // Narrative Director agent — one-shot story push setting
+   const isDirectorAgent = agentDetailId === "director" || dbConfig?.type === "director";
+@@ -2846,11 +2847,15 @@ export function AgentEditor() {
+           )}
+ 
+           {/* ── Run Interval (Card Evolution Auditor) ── */}
+-          {isCardEvolutionAuditorAgent && (
++          {(isCardEvolutionAuditorAgent || isNpcArchivistAgent) && (
+             <FieldGroup
+               label={localizeUi("ui.agents.agenteditor.runInterval")}
+               icon={<FileText size="0.875rem" className="text-[var(--primary)]" />}
+-              help={localizeUi("ui.agents.agenteditor.howManyAssistantMessagesBetweenCardEvolutionAuditorChecks")}
++              help={localizeUi(
++                isNpcArchivistAgent
++                  ? "ui.agents.agenteditor.howManyMessagesBetweenNpcArchivistChecks"
++                  : "ui.agents.agenteditor.howManyAssistantMessagesBetweenCardEvolutionAuditorChecks",
++              )}
+             >
+               <div className="flex items-center gap-3">
+                 <input
+@@ -2871,7 +2876,11 @@ export function AgentEditor() {
+                 </span>
+               </div>
+               <p className="mt-1 text-[0.625rem] text-[var(--muted-foreground)]">
+-                {localizeUi("ui.agents.agenteditor.theAuditorProposesCharacterCardChangesForManualApproval")}
++                {localizeUi(
++                  isNpcArchivistAgent
++                    ? "ui.agents.agenteditor.theNpcArchivistProposesNewCharacterCardsForManualApproval"
++                    : "ui.agents.agenteditor.theAuditorProposesCharacterCardChangesForManualApproval",
++                )}
+               </p>
+             </FieldGroup>
+           )}
+diff --git a/packages/client/src/components/layout/ModalRenderer.tsx b/packages/client/src/components/layout/ModalRenderer.tsx
+index eaa8e317b..7ca4dc302 100644
+--- a/packages/client/src/components/layout/ModalRenderer.tsx
++++ b/packages/client/src/components/layout/ModalRenderer.tsx
+@@ -46,6 +46,9 @@ const CreatePersonaModal = lazy(() =>
+ const CharacterCardUpdateModal = lazy(() =>
+   import("../modals/CharacterCardUpdateModal").then((module) => ({ default: module.CharacterCardUpdateModal })),
+ );
++const CharacterCardCreateModal = lazy(() =>
++  import("../modals/CharacterCardCreateModal").then((module) => ({ default: module.CharacterCardCreateModal })),
++);
+ const AgentWriteApprovalModal = lazy(() =>
+   import("../modals/AgentWriteApprovalModal").then((module) => ({ default: module.AgentWriteApprovalModal })),
+ );
+@@ -120,6 +123,9 @@ export function ModalRenderer() {
+     case "character-card-update":
+       content = <CharacterCardUpdateModal open onClose={closeModal} />;
+       break;
++    case "character-card-create":
++      content = <CharacterCardCreateModal open onClose={closeModal} />;
++      break;
+     case "agent-write-approval":
+       content = <AgentWriteApprovalModal open onClose={closeModal} />;
+       break;
+diff --git a/packages/client/src/components/modals/CharacterCardCreateModal.tsx b/packages/client/src/components/modals/CharacterCardCreateModal.tsx
+new file mode 100644
+index 000000000..e76732956
+--- /dev/null
++++ b/packages/client/src/components/modals/CharacterCardCreateModal.tsx
+@@ -0,0 +1,296 @@
++import { useEffect, useMemo, useState } from "react";
++import { AlertCircle, Check, FilePlus2, Loader2, RefreshCw, X } from "lucide-react";
++import type { CharacterData } from "@marinara-engine/shared";
++import { useTranslation } from "react-i18next";
++import { api } from "../../lib/api-client";
++import { useCreateCharacter } from "../../hooks/use-characters";
++import { useGenerate } from "../../hooks/use-generate";
++import { useAgentStore } from "../../stores/agent.store";
++import { Modal } from "../ui/Modal";
++
++interface Props {
++  open: boolean;
++  onClose: () => void;
++}
++
++type BusyAction = "create" | "regenerate" | null;
++type CharacterListRow = { data?: unknown; name?: string };
++
++const EDITABLE_FIELDS = [
++  "description",
++  "personality",
++  "scenario",
++  "first_mes",
++  "mes_example",
++  "creator_notes",
++  "system_prompt",
++  "post_history_instructions",
++] as const;
++
++function parseRowName(row: CharacterListRow): string {
++  if (typeof row.name === "string") return row.name;
++  const raw = row.data;
++  if (typeof raw === "string") {
++    try {
++      const parsed = JSON.parse(raw) as { name?: unknown };
++      return typeof parsed.name === "string" ? parsed.name : "";
++    } catch {
++      return "";
++    }
++  }
++  if (raw && typeof raw === "object" && "name" in raw) {
++    return typeof (raw as { name?: unknown }).name === "string" ? String((raw as { name: string }).name) : "";
++  }
++  return "";
++}
++
++function normalizeName(value: string): string {
++  return value.trim().toLocaleLowerCase();
++}
++
++export function CharacterCardCreateModal({ open, onClose }: Props) {
++  const { t } = useTranslation();
++  const pending = useAgentStore((state) => state.pendingCardCreates);
++  const dismiss = useAgentStore((state) => state.dismissPendingCardCreate);
++  const entry = pending[0] ?? null;
++  const createCharacter = useCreateCharacter();
++  const { retryAgents } = useGenerate();
++  const [draft, setDraft] = useState<CharacterData | null>(null);
++  const [error, setError] = useState<string | null>(null);
++  const [busyAction, setBusyAction] = useState<BusyAction>(null);
++
++  useEffect(() => {
++    setDraft(entry ? structuredClone(entry.proposal.card) : null);
++    setError(null);
++    setBusyAction(null);
++  }, [entry]);
++
++  const fieldLabels = useMemo(
++    () => ({
++      description: t("ui.modals.charactercardcreatemodal.description"),
++      personality: t("ui.modals.charactercardcreatemodal.personality"),
++      scenario: t("ui.modals.charactercardcreatemodal.scenario"),
++      first_mes: t("ui.modals.charactercardcreatemodal.firstMessage"),
++      mes_example: t("ui.modals.charactercardcreatemodal.exampleDialogue"),
++      creator_notes: t("ui.modals.charactercardcreatemodal.creatorNotes"),
++      system_prompt: t("ui.modals.charactercardcreatemodal.systemPrompt"),
++      post_history_instructions: t("ui.modals.charactercardcreatemodal.postHistoryInstructions"),
++    }),
++    [t],
++  );
++
++  if (!entry || !draft) return null;
++
++  const closeAndAdvance = () => {
++    dismiss(entry.id);
++    setError(null);
++    setBusyAction(null);
++    if (useAgentStore.getState().pendingCardCreates.length === 0) onClose();
++  };
++
++  const updateField = (field: (typeof EDITABLE_FIELDS)[number], value: string) => {
++    setDraft((current) => (current ? { ...current, [field]: value } : current));
++  };
++
++  const updateExtension = (field: "backstory" | "appearance", value: string) => {
++    setDraft((current) => (current ? { ...current, extensions: { ...current.extensions, [field]: value } } : current));
++  };
++
++  const findDuplicate = async (name: string): Promise<boolean> => {
++    const query = new URLSearchParams({ limit: "100", search: name });
++    const response = await api.get<CharacterListRow[] | { items?: CharacterListRow[] }>(`/characters?${query}`);
++    const rows = Array.isArray(response) ? response : (response.items ?? []);
++    const normalized = normalizeName(name);
++    return rows.some((row) => normalizeName(parseRowName(row)) === normalized);
++  };
++
++  const handleCreate = async () => {
++    const name = draft.name.trim();
++    if (!name) {
++      setError(t("ui.modals.charactercardcreatemodal.nameRequired"));
++      return;
++    }
++    setBusyAction("create");
++    setError(null);
++    try {
++      if (await findDuplicate(name)) {
++        setError(t("ui.modals.charactercardcreatemodal.duplicateName", { name }));
++        return;
++      }
++      await createCharacter.mutateAsync({ data: { ...draft, name } });
++      closeAndAdvance();
++    } catch (err) {
++      setError(err instanceof Error ? err.message : t("ui.modals.charactercardcreatemodal.createFailed"));
++    } finally {
++      setBusyAction(null);
++    }
++  };
++
++  const handleRegenerate = async () => {
++    setBusyAction("regenerate");
++    setError(null);
++    try {
++      const regenerated = await retryAgents(entry.chatId, [entry.agentType]);
++      if (!regenerated) {
++        setError(t("ui.modals.charactercardcreatemodal.regenerateFailed"));
++        return;
++      }
++      closeAndAdvance();
++    } catch (err) {
++      setError(err instanceof Error ? err.message : t("ui.modals.charactercardcreatemodal.regenerateFailed"));
++    } finally {
++      setBusyAction(null);
++    }
++  };
++
++  const queueCount = pending.length - 1;
++
++  return (
++    <Modal
++      open={open}
++      onClose={closeAndAdvance}
++      title={t("ui.modals.charactercardcreatemodal.title")}
++      width="max-w-3xl"
++    >
++      <div className="flex flex-col gap-4">
++        <div className="flex items-center gap-3">
++          <div className="mari-chrome-accent-tile mari-accent-animated flex h-12 w-12 items-center justify-center rounded-xl">
++            <FilePlus2 size="1.375rem" />
++          </div>
++          <div className="min-w-0 flex-1">
++            <p className="font-medium">{entry.agentName}</p>
++            <p className="text-xs text-[var(--muted-foreground)]">
++              {t("ui.modals.charactercardcreatemodal.proposalSummary", { name: draft.name })}
++              {queueCount > 0 && (
++                <>
++                  <span aria-hidden="true"> · </span>
++                  {t("ui.modals.charactercardcreatemodal.moreQueued", { count: queueCount })}
++                </>
++              )}
++            </p>
++          </div>
++        </div>
++
++        {(entry.proposal.reason || entry.proposal.evidence.length > 0) && (
++          <div className="rounded-xl bg-[var(--secondary)] p-3 ring-1 ring-[var(--border)]">
++            {entry.proposal.reason && <p className="text-sm">{entry.proposal.reason}</p>}
++            {entry.proposal.evidence.length > 0 && (
++              <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-[var(--muted-foreground)]">
++                {entry.proposal.evidence.map((item, index) => (
++                  <li key={index}>{item}</li>
++                ))}
++              </ul>
++            )}
++          </div>
++        )}
++
++        <div className="max-h-[58vh] space-y-3 overflow-y-auto pr-1">
++          <label className="block text-xs font-medium">
++            {t("ui.modals.charactercardcreatemodal.name")}
++            <input
++              value={draft.name}
++              onChange={(event) =>
++                setDraft((current) => (current ? { ...current, name: event.target.value } : current))
++              }
++              disabled={busyAction !== null}
++              className="mt-1 w-full rounded-lg bg-[var(--secondary)] px-3 py-2 text-sm ring-1 ring-[var(--border)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
++            />
++          </label>
++
++          {EDITABLE_FIELDS.map((field) => (
++            <label key={field} className="block text-xs font-medium">
++              {fieldLabels[field]}
++              <textarea
++                value={draft[field]}
++                onChange={(event) => updateField(field, event.target.value)}
++                disabled={busyAction !== null}
++                rows={field === "description" || field === "mes_example" ? 5 : 3}
++                className="mt-1 w-full resize-y rounded-lg bg-[var(--secondary)] px-3 py-2 text-sm leading-relaxed ring-1 ring-[var(--border)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
++              />
++            </label>
++          ))}
++
++          {(["backstory", "appearance"] as const).map((field) => (
++            <label key={field} className="block text-xs font-medium">
++              {t(`ui.modals.charactercardcreatemodal.${field}`)}
++              <textarea
++                value={draft.extensions[field]}
++                onChange={(event) => updateExtension(field, event.target.value)}
++                disabled={busyAction !== null}
++                rows={4}
++                className="mt-1 w-full resize-y rounded-lg bg-[var(--secondary)] px-3 py-2 text-sm leading-relaxed ring-1 ring-[var(--border)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
++              />
++            </label>
++          ))}
++
++          <label className="block text-xs font-medium">
++            {t("ui.modals.charactercardcreatemodal.tags")}
++            <input
++              value={draft.tags.join(", ")}
++              onChange={(event) =>
++                setDraft((current) =>
++                  current
++                    ? {
++                        ...current,
++                        tags: event.target.value
++                          .split(",")
++                          .map((tag) => tag.trim())
++                          .filter(Boolean),
++                      }
++                    : current,
++                )
++              }
++              disabled={busyAction !== null}
++              className="mt-1 w-full rounded-lg bg-[var(--secondary)] px-3 py-2 text-sm ring-1 ring-[var(--border)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
++            />
++          </label>
++        </div>
++
++        {error && (
++          <div className="flex items-center gap-2 rounded-lg bg-[var(--destructive)]/10 p-2.5 text-xs text-[var(--destructive)]">
++            <AlertCircle size="0.75rem" className="shrink-0" />
++            {error}
++          </div>
++        )}
++
++        <div className="flex justify-end gap-2 border-t border-[var(--border)] pt-3">
++          <button
++            type="button"
++            onClick={closeAndAdvance}
++            disabled={busyAction !== null}
++            className="flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-medium text-[var(--muted-foreground)] hover:bg-[var(--accent)] disabled:opacity-50"
++          >
++            <X size="0.75rem" />
++            {t("ui.modals.charactercardcreatemodal.reject")}
++          </button>
++          <button
++            type="button"
++            onClick={() => void handleRegenerate()}
++            disabled={busyAction !== null}
++            className="flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-medium text-[var(--muted-foreground)] hover:bg-[var(--accent)] disabled:opacity-50"
++          >
++            {busyAction === "regenerate" ? (
++              <Loader2 size="0.75rem" className="animate-spin" />
++            ) : (
++              <RefreshCw size="0.75rem" />
++            )}
++            {t("ui.modals.charactercardcreatemodal.regenerate")}
++          </button>
++          <button
++            type="button"
++            onClick={() => void handleCreate()}
++            disabled={busyAction !== null || createCharacter.isPending}
++            className="flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-medium text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-50"
++          >
++            {busyAction === "create" || createCharacter.isPending ? (
++              <Loader2 size="0.75rem" className="animate-spin" />
++            ) : (
++              <Check size="0.75rem" />
++            )}
++            {t("ui.modals.charactercardcreatemodal.create")}
++          </button>
++        </div>
++      </div>
++    </Modal>
++  );
++}
+diff --git a/packages/client/src/hooks/use-generate.ts b/packages/client/src/hooks/use-generate.ts
+index d451c7f4d..e70c9117e 100644
+--- a/packages/client/src/hooks/use-generate.ts
++++ b/packages/client/src/hooks/use-generate.ts
+@@ -47,12 +47,13 @@ import {
+   spatialOwnerTurnRecoveryPath,
+   type RecoveredSpatialOwnerTurnResponse,
+ } from "./spatial-owner-turn-recovery";
+-import type { PendingAgentWriteApproval, PendingCardUpdate } from "../stores/agent.store";
++import type { PendingAgentWriteApproval, PendingCardCreate, PendingCardUpdate } from "../stores/agent.store";
+ import type { DelayedCharacterInfo } from "../stores/chat.store";
+ import {
+   applyQuestUpdatesToPlayerStats,
+   applyTrackerFieldLocksToGameStatePatch,
+   BUILT_IN_AGENTS,
++  characterDataSchema,
+   createInlineThinkingStreamFilter,
+   EDITABLE_CHARACTER_CARD_FIELDS,
+   normalizeThinkingTagPairs,
+@@ -60,6 +61,7 @@ import {
+   type AgentWriteApprovalProposal,
+   type AgentCallDebugEvent,
+   type CharacterCardFieldUpdate,
++  type CharacterCardCreateProposal,
+   type EditableCharacterCardField,
+   type MariGuidedPlanStep,
+   type MariSuggestionChip,
+@@ -528,6 +530,60 @@ async function buildPendingCardUpdates(
+   });
+ }
+ 
++function parseCardCreateProposal(raw: unknown): CharacterCardCreateProposal | null {
++  if (!raw || typeof raw !== "object") return null;
++  const proposal = raw as Record<string, unknown>;
++  const parsedCard = characterDataSchema.safeParse(proposal.card);
++  if (!parsedCard.success) return null;
++
++  return {
++    card: parsedCard.data,
++    reason: typeof proposal.reason === "string" ? proposal.reason.trim() : "",
++    evidence: Array.isArray(proposal.evidence)
++      ? proposal.evidence
++          .filter((item): item is string => typeof item === "string")
++          .map((item) => item.trim())
++          .filter(Boolean)
++          .slice(0, 8)
++      : [],
++  };
++}
++
++function buildPendingCardCreates(
++  qc: QueryClient,
++  chatId: string,
++  agentType: string,
++  agentName: string,
++  rawData: unknown,
++): PendingCardCreate[] {
++  const chat = qc.getQueryData<Chat>(chatKeys.detail(chatId));
++  if (chat?.mode !== "roleplay") return [];
++
++  const data = rawData && typeof rawData === "object" ? (rawData as Record<string, unknown>) : null;
++  const rawProposals = data && Array.isArray(data.proposals) ? data.proposals : [];
++  const seenNames = new Set<string>();
++  const proposals = rawProposals
++    .map(parseCardCreateProposal)
++    .filter((proposal): proposal is CharacterCardCreateProposal => proposal !== null)
++    .filter((proposal) => {
++      const key = proposal.card.name.trim().toLocaleLowerCase();
++      if (!key || seenNames.has(key)) return false;
++      seenNames.add(key);
++      return true;
++    })
++    .slice(0, 5);
++  const timestamp = Date.now();
++
++  return proposals.map((proposal, index) => ({
++    id: `card-create-${timestamp}-${index}`,
++    chatId,
++    agentType,
++    agentName,
++    proposal,
++    timestamp: timestamp + index,
++  }));
++}
++
+ function readAgentWriteApprovalProposal(
+   raw: unknown,
+   fallback?: { chatId?: string; agentType?: string | null; agentName?: string },
+@@ -1178,6 +1234,7 @@ export function useGenerate() {
+   const setLocalMusicPlay = useAgentStore((s) => s.setLocalMusicPlay);
+   const setLocalMusicVolume = useAgentStore((s) => s.setLocalMusicVolume);
+   const enqueuePendingCardUpdate = useAgentStore((s) => s.enqueuePendingCardUpdate);
++  const enqueuePendingCardCreate = useAgentStore((s) => s.enqueuePendingCardCreate);
+   const enqueuePendingAgentWriteApproval = useAgentStore((s) => s.enqueuePendingAgentWriteApproval);
+   const setFailedAgentFailures = useAgentStore((s) => s.setFailedAgentFailures);
+   const clearFailedAgentTypes = useAgentStore((s) => s.clearFailedAgentTypes);
+@@ -1981,6 +2038,23 @@ export function useGenerate() {
+                   })
+                   .catch((err) => console.warn("[Agent] Failed to build card update entry:", err));
+               }
++              if (result.success && result.resultType === "character_card_create") {
++                const pendingEntries = buildPendingCardCreates(
++                  qc,
++                  params.chatId,
++                  result.agentType,
++                  result.agentName,
++                  result.data,
++                );
++                for (const pending of pendingEntries) enqueuePendingCardCreate(pending);
++                if (
++                  pendingEntries.length > 0 &&
++                  isActiveChat() &&
++                  agentResultMatchesVisibleSwipe(getCachedMessages(qc, params.chatId), result)
++                ) {
++                  useUIStore.getState().openModal("character-card-create");
++                }
++              }
+ 
+               // Apply background change — validate the resolved background URL before applying
+               if (result.success && result.resultType === "background_change" && result.data) {
+@@ -3338,6 +3412,7 @@ export function useGenerate() {
+       setLocalMusicPlay,
+       setLocalMusicVolume,
+       enqueuePendingCardUpdate,
++      enqueuePendingCardCreate,
+       enqueuePendingAgentWriteApproval,
+       clearFailedAgentTypes,
+       setFailedAgentFailures,
+@@ -3496,6 +3571,19 @@ export function useGenerate() {
+                   })
+                   .catch((err) => console.warn("[Agent] Failed to build card update entry:", err));
+               }
++              if (result.success && result.resultType === "character_card_create") {
++                const pendingEntries = buildPendingCardCreates(
++                  qc,
++                  chatId,
++                  result.agentType,
++                  result.agentName,
++                  result.data,
++                );
++                for (const pending of pendingEntries) enqueuePendingCardCreate(pending);
++                if (pendingEntries.length > 0 && shouldApplyVisibleResult) {
++                  useUIStore.getState().openModal("character-card-create");
++                }
++              }
+               const bubble = result.success
+                 ? (formatAgentBubble(result.agentType, result.agentName, result.data) ??
+                   formatRetryAgentActivityBubble(result, isTrackerRetry))
+@@ -3754,6 +3842,7 @@ export function useGenerate() {
+       addThoughtBubble,
+       enqueueEchoMessages,
+       enqueuePendingCardUpdate,
++      enqueuePendingCardCreate,
+       enqueuePendingAgentWriteApproval,
+       clearFailedAgentTypes,
+       clearThoughtBubbles,
+diff --git a/packages/client/src/lib/agent-cadence.ts b/packages/client/src/lib/agent-cadence.ts
+index c40af88e2..174d821e8 100644
+--- a/packages/client/src/lib/agent-cadence.ts
++++ b/packages/client/src/lib/agent-cadence.ts
+@@ -34,6 +34,14 @@ export function getAgentRunIntervalMeta(agentType: string, isBuiltIn = true): Ag
+         defaultValue: 8,
+         max: 100,
+       };
++    case "npc-archivist":
++      return {
++        label: "Run Interval",
++        unit: "messages",
++        help: "How many user and assistant messages should pass between NPC Archivist checks.",
++        defaultValue: 8,
++        max: 100,
++      };
+     default:
+       if (!isBuiltIn) {
+         return {
+diff --git a/packages/client/src/localization/locales/en.json b/packages/client/src/localization/locales/en.json
+index 2031aff6c..635bce1fb 100644
+--- a/packages/client/src/localization/locales/en.json
++++ b/packages/client/src/localization/locales/en.json
+@@ -1401,6 +1401,7 @@
+   "ui.agents.agenteditor.howManyAssistantMessagesBetweenAllowedIllustratorImageGenerations": "How many user and assistant messages between allowed Illustrator image generations. Set to 1 to allow it every message.",
+   "ui.agents.agenteditor.howManyAssistantMessagesBetweenCardEvolutionAuditorChecks": "How many user and assistant messages between Card Evolution Auditor checks. Higher values keep card review conservative and cheaper.",
+   "ui.agents.agenteditor.howManyAssistantMessagesBetweenEachLorebookKeeperRun": "How many user and assistant messages between each Lorebook Keeper run. Higher values reduce duplicates and save tokens. Set to 1 to run every message.",
++  "ui.agents.agenteditor.howManyMessagesBetweenNpcArchivistChecks": "How many user and assistant messages between NPC Archivist checks. Higher values reduce cost and require more story development between reviews.",
+   "ui.agents.agenteditor.howToGetAFreeKey": "How to get a free key:",
+   "ui.agents.agenteditor.http127001": "http://127.0.0.1",
+   "ui.agents.agenteditor.http1270017860ApiSpotifyCallback": "http://127.0.0.1:7860/api/spotify/callback?code=...&state=...",
+@@ -1527,6 +1528,7 @@
+   "ui.agents.agenteditor.theIllustratorCanOnlyCreateANewImageOnce": "The Illustrator can only create a new image once every N user and assistant messages. If it decides not to draw, the timer does not reset. Default: 5.",
+   "ui.agents.agenteditor.theIllustratorUsesTwoConnectionsTheLlmAboveAnalyzes": "The Illustrator uses two connections: the LLM above analyzes the scene and writes an image prompt, then this connection generates the actual image from that prompt. Leave this empty to use the default Images connection from Settings → Connections, if one is configured.",
+   "ui.agents.agenteditor.thenPasteItAbove": ", then paste it above.",
++  "ui.agents.agenteditor.theNpcArchivistProposesNewCharacterCardsForManualApproval": "NPC Archivist proposes new character cards for manual approval only. It never creates cards by itself.",
+   "ui.agents.agenteditor.theseValuesFillTheProseGuardianPromptMacrosChat": "These values fill the Prose Guardian prompt macros. Chat settings can override them for one chat.",
+   "ui.agents.agenteditor.theSystemInstructionsThisAgentReceivesBuiltInAgents": "The system instructions this agent receives. Built-in agents have sensible defaults. You can override to customize behavior.",
+   "ui.agents.agenteditor.tipEntryDescriptionsHelpKnowledgeRouterChooseEntriesDescriptions": "Tip: entry descriptions help Knowledge Router choose entries; descriptions are not triggers by themselves. Entries without a description fall back to a short content snippet.",
+@@ -5976,6 +5978,28 @@
+   "ui.modals.agentwriteapprovalmodal.update": "update",
+   "ui.modals.agentwriteapprovalmodal.value1UpdateCommitted": "{{value1}} update committed",
+   "ui.modals.agentwriteapprovalmodal.wantsToCommitA": "wants to commit a",
++  "ui.modals.charactercardcreatemodal.appearance": "Appearance",
++  "ui.modals.charactercardcreatemodal.backstory": "Backstory",
++  "ui.modals.charactercardcreatemodal.create": "Create character",
++  "ui.modals.charactercardcreatemodal.createFailed": "Failed to create the character card.",
++  "ui.modals.charactercardcreatemodal.creatorNotes": "Creator Notes",
++  "ui.modals.charactercardcreatemodal.description": "Description",
++  "ui.modals.charactercardcreatemodal.duplicateName": "A character named {{name}} already exists. Review the existing card instead of creating a duplicate.",
++  "ui.modals.charactercardcreatemodal.exampleDialogue": "Example Dialogue",
++  "ui.modals.charactercardcreatemodal.firstMessage": "First Message",
++  "ui.modals.charactercardcreatemodal.moreQueued": "{{count}} more queued",
++  "ui.modals.charactercardcreatemodal.name": "Name",
++  "ui.modals.charactercardcreatemodal.nameRequired": "A character name is required.",
++  "ui.modals.charactercardcreatemodal.personality": "Personality",
++  "ui.modals.charactercardcreatemodal.postHistoryInstructions": "Post-History Instructions",
++  "ui.modals.charactercardcreatemodal.proposalSummary": "Review the proposed card for {{name}} before anything is saved.",
++  "ui.modals.charactercardcreatemodal.regenerate": "Regenerate",
++  "ui.modals.charactercardcreatemodal.regenerateFailed": "Failed to regenerate the character card proposal.",
++  "ui.modals.charactercardcreatemodal.reject": "Reject",
++  "ui.modals.charactercardcreatemodal.scenario": "Scenario",
++  "ui.modals.charactercardcreatemodal.systemPrompt": "System Prompt",
++  "ui.modals.charactercardcreatemodal.tags": "Tags (comma separated)",
++  "ui.modals.charactercardcreatemodal.title": "Review New Character Card",
+   "ui.modals.charactercardupdatemodal.after": "After",
+   "ui.modals.charactercardupdatemodal.approve": "Approve",
+   "ui.modals.charactercardupdatemodal.before": "Before",
+diff --git a/packages/client/src/stores/agent.store.ts b/packages/client/src/stores/agent.store.ts
+index e39462470..dcbd80871 100644
+--- a/packages/client/src/stores/agent.store.ts
++++ b/packages/client/src/stores/agent.store.ts
+@@ -11,6 +11,7 @@ import type {
+   AgentCallDebugEvent,
+   AgentResult,
+   AgentWriteApprovalProposal,
++  CharacterCardCreateProposal,
+   CharacterCardFieldUpdate,
+   MariGuidedPlanStep,
+   MariSuggestionChip,
+@@ -37,6 +38,17 @@ export interface PendingCardUpdate {
+   timestamp: number;
+ }
+ 
++export interface PendingCardCreate {
++  /** Client-generated ID, used as key for dismissal. */
++  id: string;
++  chatId: string;
++  agentType: string;
++  agentName: string;
++  proposal: CharacterCardCreateProposal;
++  /** ms since epoch — used for stable ordering. */
++  timestamp: number;
++}
++
+ export interface PendingAgentWriteApproval extends AgentWriteApprovalProposal {
+   /** Client-generated ID, used as key for dismissal. */
+   id: string;
+@@ -160,6 +172,7 @@ interface AgentState {
+   /** Latest Music DJ Custom volume directive (0-100), independent of track changes. */
+   localMusicVolume: number | null;
+   pendingCardUpdates: PendingCardUpdate[];
++  pendingCardCreates: PendingCardCreate[];
+   pendingAgentWriteApprovals: PendingAgentWriteApproval[];
+ 
+   // Actions
+@@ -199,6 +212,9 @@ interface AgentState {
+   enqueuePendingCardUpdate: (entry: PendingCardUpdate) => void;
+   dismissPendingCardUpdate: (id: string) => void;
+   clearPendingCardUpdates: () => void;
++  enqueuePendingCardCreate: (entry: PendingCardCreate) => void;
++  dismissPendingCardCreate: (id: string) => void;
++  clearPendingCardCreates: () => void;
+   enqueuePendingAgentWriteApproval: (entry: PendingAgentWriteApproval) => void;
+   dismissPendingAgentWriteApproval: (id: string) => void;
+   clearPendingAgentWriteApprovals: () => void;
+@@ -237,6 +253,7 @@ type AgentDataState = Pick<
+   | "localMusicPlay"
+   | "localMusicVolume"
+   | "pendingCardUpdates"
++  | "pendingCardCreates"
+   | "pendingAgentWriteApprovals"
+ >;
+ 
+@@ -270,6 +287,7 @@ function createInitialAgentDataState(): AgentDataState {
+     localMusicPlay: null,
+     localMusicVolume: null,
+     pendingCardUpdates: [],
++    pendingCardCreates: [],
+     pendingAgentWriteApprovals: [],
+   };
+ }
+@@ -465,6 +483,11 @@ export const useAgentStore = create<AgentState>((set, get) => ({
+   dismissPendingCardUpdate: (id) =>
+     set((s) => ({ pendingCardUpdates: s.pendingCardUpdates.filter((e) => e.id !== id) })),
+   clearPendingCardUpdates: () => set({ pendingCardUpdates: [] }),
++  enqueuePendingCardCreate: (entry) =>
++    set((s) => ({ pendingCardCreates: [...s.pendingCardCreates, entry].slice(-20) })),
++  dismissPendingCardCreate: (id) =>
++    set((s) => ({ pendingCardCreates: s.pendingCardCreates.filter((entry) => entry.id !== id) })),
++  clearPendingCardCreates: () => set({ pendingCardCreates: [] }),
+   enqueuePendingAgentWriteApproval: (entry) =>
+     set((s) => ({ pendingAgentWriteApprovals: [...s.pendingAgentWriteApprovals, entry].slice(-20) })),
+   dismissPendingAgentWriteApproval: (id) =>
+diff --git a/packages/server/src/services/agents/agent-executor.ts b/packages/server/src/services/agents/agent-executor.ts
+index dca72260f..19fe0848b 100644
+--- a/packages/server/src/services/agents/agent-executor.ts
++++ b/packages/server/src/services/agents/agent-executor.ts
+@@ -2847,10 +2847,13 @@ function buildAgentExtras(
+     }
+   }
+ 
+-  // Card Evolution Auditor needs the FULL character card (not just description)
+-  // so it can emit exact-match oldText edits. Gated on agent type because
+-  // forwarding every field would bloat context for agents that don't need it.
+-  if (agentTypes.includes("card-evolution-auditor") && context.characters.length > 0) {
++  // Card-writing agents need the FULL character cards: the auditor uses exact-match
++  // oldText edits, while NPC Archivist must avoid proposing an existing character.
++  // Gate this context because forwarding every field would bloat unrelated prompts.
++  if (
++    (agentTypes.includes("card-evolution-auditor") || agentTypes.includes("npc-archivist")) &&
++    context.characters.length > 0
++  ) {
+     parts.push(`<character_cards>`);
+     for (const char of context.characters) {
+       parts.push(`<character id="${escapeXml(char.id)}" name="${escapeXml(char.name)}">`);
+@@ -3186,6 +3189,7 @@ const AGENT_RESULT_TYPE_MAP: Record<string, AgentResultType> = {
+   illustrator: "image_prompt",
+   "lorebook-keeper": "lorebook_update",
+   "card-evolution-auditor": "character_card_update",
++  "npc-archivist": "character_card_create",
+   combat: "game_state_update",
+   background: "background_change",
+   "character-tracker": "character_tracker_update",
+@@ -3269,6 +3273,7 @@ const JSON_AGENTS = new Set([
+   "illustrator",
+   "lorebook-keeper",
+   "card-evolution-auditor",
++  "npc-archivist",
+   "combat",
+   "background",
+   "character-tracker",
+diff --git a/packages/shared/src/types/agent.ts b/packages/shared/src/types/agent.ts
+index 26b29402a..5fc90359f 100644
+--- a/packages/shared/src/types/agent.ts
++++ b/packages/shared/src/types/agent.ts
+@@ -47,6 +47,7 @@ export const AGENT_RESULT_TYPE_VALUES = [
+   "director_event",
+   "lorebook_update",
+   "character_card_update",
++  "character_card_create",
+   "background_change",
+   "character_tracker_update",
+   "persona_stats_update",
+@@ -889,3 +890,18 @@ export interface CharacterCardFieldUpdate {
+ export interface CharacterCardUpdateResult {
+   updates: CharacterCardFieldUpdate[];
+ }
++
++/** A complete, user-reviewed draft for a new Character Card V2 entry. */
++export interface CharacterCardCreateProposal {
++  /** Complete card data accepted by the normal character creation API. */
++  card: import("./character.js").CharacterData;
++  /** Short explanation of why this NPC is established enough to preserve. */
++  reason: string;
++  /** Concise transcript, summary, lorebook, or tracker facts grounding the draft. */
++  evidence: string[];
++}
++
++/** Data shape for a character_card_create agent result. */
++export interface CharacterCardCreateResult {
++  proposals: CharacterCardCreateProposal[];
++}
+diff --git a/scripts/regressions/agent-runtime.regression.ts b/scripts/regressions/agent-runtime.regression.ts
+index 207df9fd3..d566f1969 100644
+--- a/scripts/regressions/agent-runtime.regression.ts
++++ b/scripts/regressions/agent-runtime.regression.ts
+@@ -103,6 +103,7 @@ const EXPECTED_AGENT_RESULT_TYPE_VALUES = [
+   "director_event",
+   "lorebook_update",
+   "character_card_update",
++  "character_card_create",
+   "background_change",
+   "character_tracker_update",
+   "persona_stats_update",
+-- 
+2.53.0.windows.2
+

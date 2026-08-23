@@ -1,0 +1,47 @@
+# Marinara NPC Archivist
+
+NPC Archivist is an experimental agent for [Marinara Engine](https://github.com/Pasta-Devs/Marinara-Engine). It reviews Roleplay history, summaries, activated lorebook entries, tracker continuity, and existing character cards, then proposes complete Character Card V2 records for established NPCs.
+
+Nothing is saved automatically. Every proposal opens in an editable approval window where it can be created, regenerated, or rejected.
+
+## Features
+
+- Conservative detection of recurring or meaningfully established NPCs
+- Uses chat history, lorebooks, summaries, trackers, and existing cards
+- Avoids known characters and duplicate card names
+- Produces editable Character Card V2 proposals with grounding evidence
+- Manual approval only
+- Configurable cadence; the default is every 8 user/assistant messages
+
+## Compatibility
+
+- Marinara Engine 2.4.4 or newer
+- Roleplay mode
+- Requires both the agent package and the included Engine integration patch
+
+## Repository layout
+
+- `agent/` — package manifest, agent definition, prompt, and English metadata
+- `artwork/` — NPC Archivist cover artwork
+- `dist/` — ready-built agent package
+- `patches/` — Marinara Engine integration patch
+
+## Installation for testing
+
+1. Apply `patches/0001-feat-support-NPC-character-card-proposals.patch` to a Marinara Engine checkout based on the compatible `staging` revision.
+2. Build Marinara Engine with `pnpm install` and `pnpm check`.
+3. Install `dist/npc-archivist-0.1.0.zip` as a local capability package.
+4. Restart Marinara Engine.
+5. Open a Roleplay chat and select **Chat Settings → Agents → Writer Agents → NPC Archivist**.
+6. Choose a model connection. For a quick test, change the run interval from `8` to `1`.
+
+This package is not yet part of the official Marinara Agents catalog. Keep a backup of `packages/server/data/capability-packages/installed.json` before manually changing a local installation.
+
+## How it behaves
+
+NPC Archivist returns at most three proposals per run. It skips incidental, unnamed, ambiguous, player-controlled, or already-carded characters. The generated card includes a reason and concise evidence so the user can judge whether the source material supports it.
+
+## License
+
+GNU Affero General Public License v3.0, matching Marinara Engine and Marinara Agents. See `LICENSE`.
+

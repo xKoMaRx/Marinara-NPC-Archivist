@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "npc-archivist",
+  "name": "NPC Archivist",
+  "version": "0.1.0",
+  "description": "Finds established recurring NPCs in Roleplay and proposes complete character cards for your approval. Add the Agent in Chat Settings → Agents → Writer Agents for Roleplay mode.",
+  "engine": {
+    "min": "2.4.4",
+    "maxExclusive": "4.0.0"
+  },
+  "kind": [
+    "agent"
+  ],
+  "entrypoints": {
+    "agents": "agents.json"
+  },
+  "files": [
+    {
+      "path": "agents.json",
+      "sha256": "92fa9fb4a98f64288babdc1f818fc0cb50dfb1452a08527033e78e846245e9a3",
+      "bytes": 3969
+    }
+  ],
+  "permissions": [
+    "agent-runtime",
+    "chat-read",
+    "prompt-context",
+    "storage",
+    "ui"
+  ],
+  "restartRequired": false
+}

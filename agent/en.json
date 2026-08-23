@@ -1,0 +1,17 @@
+{
+  "$schema": "../../../schemas/package-localization.schema.json",
+  "_meta": {
+    "locale": "en",
+    "direction": "ltr"
+  },
+  "package": {
+    "name": "NPC Archivist",
+    "description": "Finds established recurring NPCs in Roleplay and proposes complete character cards for your approval. Add the Agent in Chat Settings → Agents → Writer Agents for Roleplay mode."
+  },
+  "agents": {
+    "npc-archivist": {
+      "name": "NPC Archivist",
+      "description": "Finds established recurring NPCs in Roleplay and proposes complete character cards for your approval."
+    }
+  }
+}
