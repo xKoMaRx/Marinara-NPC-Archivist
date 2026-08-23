@@ -12,6 +12,7 @@
     "defaultTools": [],
     "defaultSettings": {
       "resultType": "character_card_create",
+      "autoGenerateAvatars": true,
       "contextSources": {
         "chatHistory": true,
         "characters": true,

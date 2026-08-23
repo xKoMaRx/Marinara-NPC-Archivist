@@ -1,0 +1,269 @@
+From 611331b7bb8edaf82d0c046d943677ee0e07fa64 Mon Sep 17 00:00:00 2001
+From: xKoMaRx <22979154+xKoMaRx@users.noreply.github.com>
+Date: Sun, 23 Aug 2026 21:59:45 +0200
+Subject: [PATCH] feat: generate avatars for approved NPC cards
+
+---
+ CHANGELOG.md                                  |  2 +-
+ .../src/components/agents/AgentEditor.tsx     | 28 ++++++--
+ .../modals/CharacterCardCreateModal.tsx       | 67 ++++++++++++++++++-
+ .../client/src/localization/locales/en.json   |  5 ++
+ 4 files changed, 92 insertions(+), 10 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index c1df529e7..66734a761 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,7 +6,7 @@ This file is the release-notes source of truth for Marinara Engine. Reuse these
+ 
+ ### Added
+ 
+-- Added the optional NPC Archivist Agent workflow: grounded Roleplay, summary, lorebook, and tracker context can now produce editable Character Card V2 proposals, while duplicate checks and an explicit review modal keep new identities out of the library until the user approves them (#5456, Pasta-Devs/Marinara-Agents#532).
++- Added the optional NPC Archivist Agent workflow: grounded Roleplay, summary, lorebook, and tracker context can now produce editable Character Card V2 proposals, while duplicate checks and an explicit review modal keep new identities out of the library until the user approves them; approved cards can automatically receive an AI-generated avatar (#5456, Pasta-Devs/Marinara-Agents#532).
+ - Active Memory Nag packages now get a standalone Roleplay Agents settings section; inactive Memory Nag remains in Tracker Agents for initial setup and tracker scheduling (#5440, Pasta-Devs/Marinara-Agents#518).
+ - Pull requests and scheduled security audits now run the focused import, sandbox, host-authentication, and runtime-integrity regression lane, while the new security policy provides private vulnerability reporting without changing Marinara's local-first capabilities (#5436).
+ - Game setup's Review Starting Widgets step can now add, rename, re-icon, retype, duplicate, and fully edit proposed widgets before the first turn (#5426).
+diff --git a/packages/client/src/components/agents/AgentEditor.tsx b/packages/client/src/components/agents/AgentEditor.tsx
+index bfa0bf2b9..cb0471d28 100644
+--- a/packages/client/src/components/agents/AgentEditor.tsx
++++ b/packages/client/src/components/agents/AgentEditor.tsx
+@@ -884,7 +884,9 @@ export function AgentEditor() {
+       );
+       setLocalTriggerLorebooksForAgentCalls(settings.triggerLorebooksForAgentCalls === true);
+       setLocalSourceFileIds(normalizeStringArray(settings.sourceFileIds));
+-      setLocalAutoGenerateAvatars(settings.autoGenerateAvatars === true);
++      setLocalAutoGenerateAvatars(
++        agentType === "npc-archivist" ? settings.autoGenerateAvatars !== false : settings.autoGenerateAvatars === true,
++      );
+       setLocalUseAvatarReferences(
+         (settings.useAvatarReferences as boolean | undefined) ?? defaultSettings.useAvatarReferences === true,
+       );
+@@ -1362,7 +1364,11 @@ export function AgentEditor() {
+         // longer see or remove via the UI.
+         ...(isKnowledgeRetrievalAgent && localSourceFileIds.length > 0 ? { sourceFileIds: localSourceFileIds } : {}),
+         ...(savedImageConnectionId ? { imageConnectionId: savedImageConnectionId } : {}),
+-        ...(localAutoGenerateAvatars ? { autoGenerateAvatars: true } : {}),
++        ...(isNpcArchivistAgent
++          ? { autoGenerateAvatars: localAutoGenerateAvatars }
++          : localAutoGenerateAvatars
++            ? { autoGenerateAvatars: true }
++            : {}),
+         ...(supportsImagePromptSettings
+           ? {
+               useAvatarReferences: localUseAvatarReferences,
+@@ -1475,6 +1481,7 @@ export function AgentEditor() {
+     isMusicAgent,
+     isKnowledgeRetrievalAgent,
+     isKnowledgeRouterAgent,
++    isNpcArchivistAgent,
+     updateAgent,
+     createAgent,
+     openAgentDetail,
+@@ -1577,7 +1584,11 @@ export function AgentEditor() {
+         : {}),
+       ...(isKnowledgeRetrievalAgent && localSourceFileIds.length > 0 ? { sourceFileIds: localSourceFileIds } : {}),
+       ...(agentType !== "background" && localImageConnectionId ? { imageConnectionId: localImageConnectionId } : {}),
+-      ...(localAutoGenerateAvatars ? { autoGenerateAvatars: true } : {}),
++      ...(isNpcArchivistAgent
++        ? { autoGenerateAvatars: localAutoGenerateAvatars }
++        : localAutoGenerateAvatars
++          ? { autoGenerateAvatars: true }
++          : {}),
+       ...(supportsImagePromptSettings
+         ? {
+             useAvatarReferences: localUseAvatarReferences,
+@@ -2446,12 +2457,17 @@ export function AgentEditor() {
+             </FieldGroup>
+           )}
+ 
+-          {/* ── NPC Avatar Generation (Character Tracker only) ── */}
+-          {(agentDetailId === "character-tracker" || dbConfig?.type === "character-tracker") && (
++          {/* ── NPC Avatar Generation ── */}
++          {(["character-tracker", "npc-archivist"].includes(agentDetailId ?? "") ||
++            ["character-tracker", "npc-archivist"].includes(dbConfig?.type ?? "")) && (
+             <FieldGroup
+               label={localizeUi("ui.agents.agenteditor.autoGenerateNpcAvatars")}
+               icon={<Sparkles size="0.875rem" className="text-[var(--primary)]" />}
+-              help={localizeUi("ui.agents.agenteditor.whenEnabledTheCharacterTrackerWillAutomaticallyGeneratePortrait")}
++              help={localizeUi(
++                agentDetailId === "npc-archivist" || dbConfig?.type === "npc-archivist"
++                  ? "ui.agents.agenteditor.whenEnabledNpcArchivistGeneratesAnAvatarAfterApproval"
++                  : "ui.agents.agenteditor.whenEnabledTheCharacterTrackerWillAutomaticallyGeneratePortrait",
++              )}
+             >
+               <EditorSwitchRow
+                 label={localizeUi("ui.agents.agenteditor.generateAvatarPortraitsForNewNpcs")}
+diff --git a/packages/client/src/components/modals/CharacterCardCreateModal.tsx b/packages/client/src/components/modals/CharacterCardCreateModal.tsx
+index e76732956..6270b2ea4 100644
+--- a/packages/client/src/components/modals/CharacterCardCreateModal.tsx
++++ b/packages/client/src/components/modals/CharacterCardCreateModal.tsx
+@@ -2,10 +2,13 @@ import { useEffect, useMemo, useState } from "react";
+ import { AlertCircle, Check, FilePlus2, Loader2, RefreshCw, X } from "lucide-react";
+ import type { CharacterData } from "@marinara-engine/shared";
+ import { useTranslation } from "react-i18next";
++import { toast } from "sonner";
+ import { api } from "../../lib/api-client";
+-import { useCreateCharacter } from "../../hooks/use-characters";
++import { useAgentConfigs } from "../../hooks/use-agents";
++import { useCreateCharacter, useUploadAvatar } from "../../hooks/use-characters";
+ import { useGenerate } from "../../hooks/use-generate";
+ import { useAgentStore } from "../../stores/agent.store";
++import { useUIStore } from "../../stores/ui.store";
+ import { Modal } from "../ui/Modal";
+ 
+ interface Props {
+@@ -14,7 +17,10 @@ interface Props {
+ }
+ 
+ type BusyAction = "create" | "regenerate" | null;
++type CreatePhase = "card" | "avatar" | null;
+ type CharacterListRow = { data?: unknown; name?: string };
++type CreatedCharacter = { id: string };
++type AvatarGenerationResponse = { image: string };
+ 
+ const EDITABLE_FIELDS = [
+   "description",
+@@ -54,15 +60,22 @@ export function CharacterCardCreateModal({ open, onClose }: Props) {
+   const dismiss = useAgentStore((state) => state.dismissPendingCardCreate);
+   const entry = pending[0] ?? null;
+   const createCharacter = useCreateCharacter();
++  const uploadAvatar = useUploadAvatar();
++  const { data: agentConfigs } = useAgentConfigs(open);
+   const { retryAgents } = useGenerate();
++  const imagePortraitWidth = useUIStore((state) => state.imagePortraitWidth);
++  const imagePortraitHeight = useUIStore((state) => state.imagePortraitHeight);
++  const debugMode = useUIStore((state) => state.debugMode);
+   const [draft, setDraft] = useState<CharacterData | null>(null);
+   const [error, setError] = useState<string | null>(null);
+   const [busyAction, setBusyAction] = useState<BusyAction>(null);
++  const [createPhase, setCreatePhase] = useState<CreatePhase>(null);
+ 
+   useEffect(() => {
+     setDraft(entry ? structuredClone(entry.proposal.card) : null);
+     setError(null);
+     setBusyAction(null);
++    setCreatePhase(null);
+   }, [entry]);
+ 
+   const fieldLabels = useMemo(
+@@ -85,9 +98,27 @@ export function CharacterCardCreateModal({ open, onClose }: Props) {
+     dismiss(entry.id);
+     setError(null);
+     setBusyAction(null);
++    setCreatePhase(null);
+     if (useAgentStore.getState().pendingCardCreates.length === 0) onClose();
+   };
+ 
++  const avatarSettings = (() => {
++    const config = agentConfigs?.find((candidate) => candidate.type === entry.agentType);
++    if (!config) return { enabled: true, connectionId: undefined as string | undefined };
++    try {
++      const settings = JSON.parse(config.settings) as Record<string, unknown>;
++      return {
++        enabled: settings.autoGenerateAvatars !== false,
++        connectionId:
++          typeof settings.imageConnectionId === "string" && settings.imageConnectionId.trim()
++            ? settings.imageConnectionId.trim()
++            : undefined,
++      };
++    } catch {
++      return { enabled: true, connectionId: undefined as string | undefined };
++    }
++  })();
++
+   const updateField = (field: (typeof EDITABLE_FIELDS)[number], value: string) => {
+     setDraft((current) => (current ? { ...current, [field]: value } : current));
+   };
+@@ -111,18 +142,46 @@ export function CharacterCardCreateModal({ open, onClose }: Props) {
+       return;
+     }
+     setBusyAction("create");
++    setCreatePhase("card");
+     setError(null);
+     try {
+       if (await findDuplicate(name)) {
+         setError(t("ui.modals.charactercardcreatemodal.duplicateName", { name }));
+         return;
+       }
+-      await createCharacter.mutateAsync({ data: { ...draft, name } });
++      const created = (await createCharacter.mutateAsync({ data: { ...draft, name } })) as CreatedCharacter;
++      if (avatarSettings.enabled) {
++        setCreatePhase("avatar");
++        try {
++          const generated = await api.post<AvatarGenerationResponse>("/characters/avatar-generation", {
++            connectionId: avatarSettings.connectionId,
++            purpose: "avatar",
++            name,
++            appearance: draft.extensions.appearance || draft.description || draft.personality,
++            width: imagePortraitWidth,
++            height: imagePortraitHeight,
++            debugMode,
++          });
++          await uploadAvatar.mutateAsync({ id: created.id, avatar: generated.image });
++          toast.success(t("ui.modals.charactercardcreatemodal.createdWithAvatar", { name }));
++        } catch (avatarError) {
++          toast.warning(
++            t("ui.modals.charactercardcreatemodal.createdWithoutAvatar", {
++              name,
++              error:
++                avatarError instanceof Error
++                  ? avatarError.message
++                  : t("ui.modals.charactercardcreatemodal.avatarGenerationFailed"),
++            }),
++          );
++        }
++      }
+       closeAndAdvance();
+     } catch (err) {
+       setError(err instanceof Error ? err.message : t("ui.modals.charactercardcreatemodal.createFailed"));
+     } finally {
+       setBusyAction(null);
++      setCreatePhase(null);
+     }
+   };
+ 
+@@ -287,7 +346,9 @@ export function CharacterCardCreateModal({ open, onClose }: Props) {
+             ) : (
+               <Check size="0.75rem" />
+             )}
+-            {t("ui.modals.charactercardcreatemodal.create")}
++            {createPhase === "avatar"
++              ? t("ui.modals.charactercardcreatemodal.generatingAvatar")
++              : t("ui.modals.charactercardcreatemodal.create")}
+           </button>
+         </div>
+       </div>
+diff --git a/packages/client/src/localization/locales/en.json b/packages/client/src/localization/locales/en.json
+index 635bce1fb..579acf216 100644
+--- a/packages/client/src/localization/locales/en.json
++++ b/packages/client/src/localization/locales/en.json
+@@ -1559,6 +1559,7 @@
+   "ui.agents.agenteditor.waitingForAuthorization": "Waiting for authorization...",
+   "ui.agents.agenteditor.whatDoesThisAgentDo": "What does this agent do…",
+   "ui.agents.agenteditor.whenEmptyUsesTheAgentDefaultConnectionIfOne": "When empty, uses the agent default connection if one is set, otherwise falls back to the chat's active connection.",
++  "ui.agents.agenteditor.whenEnabledNpcArchivistGeneratesAnAvatarAfterApproval": "When enabled, NPC Archivist generates and attaches a portrait after you approve a new character card. The card remains saved if image generation fails.",
+   "ui.agents.agenteditor.whenEnabledTheCharacterTrackerWillAutomaticallyGeneratePortrait": "When enabled, the Character Tracker will automatically generate portrait images for NPCs that don't have an avatar, using their appearance description.",
+   "ui.agents.agenteditor.whenEnabledThisAgentSOutputBecomesAvailableAs": "When enabled, this agent's output becomes available as a marker section in prompt presets. Add the section in your preset to inject the agent's latest data into the prompt.",
+   "ui.agents.agenteditor.whenKeywordsAreSetThisCustomAgentIsSkipped": "When keywords are set, this custom agent is skipped unless at least one keyword appears in the recent chat messages it scans.",
+@@ -5979,14 +5980,18 @@
+   "ui.modals.agentwriteapprovalmodal.value1UpdateCommitted": "{{value1}} update committed",
+   "ui.modals.agentwriteapprovalmodal.wantsToCommitA": "wants to commit a",
+   "ui.modals.charactercardcreatemodal.appearance": "Appearance",
++  "ui.modals.charactercardcreatemodal.avatarGenerationFailed": "Avatar generation failed.",
+   "ui.modals.charactercardcreatemodal.backstory": "Backstory",
+   "ui.modals.charactercardcreatemodal.create": "Create character",
++  "ui.modals.charactercardcreatemodal.createdWithAvatar": "Created {{name}} with an AI-generated avatar.",
++  "ui.modals.charactercardcreatemodal.createdWithoutAvatar": "Created {{name}}, but its avatar could not be generated: {{error}}",
+   "ui.modals.charactercardcreatemodal.createFailed": "Failed to create the character card.",
+   "ui.modals.charactercardcreatemodal.creatorNotes": "Creator Notes",
+   "ui.modals.charactercardcreatemodal.description": "Description",
+   "ui.modals.charactercardcreatemodal.duplicateName": "A character named {{name}} already exists. Review the existing card instead of creating a duplicate.",
+   "ui.modals.charactercardcreatemodal.exampleDialogue": "Example Dialogue",
+   "ui.modals.charactercardcreatemodal.firstMessage": "First Message",
++  "ui.modals.charactercardcreatemodal.generatingAvatar": "Generating avatar…",
+   "ui.modals.charactercardcreatemodal.moreQueued": "{{count}} more queued",
+   "ui.modals.charactercardcreatemodal.name": "Name",
+   "ui.modals.charactercardcreatemodal.nameRequired": "A character name is required.",
+-- 
+2.53.0.windows.2
+
