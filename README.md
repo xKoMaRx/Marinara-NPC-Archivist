@@ -32,6 +32,7 @@ Nothing is saved without approval. Every proposal opens in an editable window wh
 - `artwork/` — NPC Archivist cover artwork
 - `dist/` — ready-built agent package
 - `patches/` — Marinara Engine integration patch
+- `presets/` — optional Roleplay presets designed for NPC Archivist
 
 ## Installation for testing
 
@@ -43,6 +44,10 @@ Nothing is saved without approval. Every proposal opens in an editable window wh
 6. Choose a model connection and an image-generation connection. For a quick test, change the run interval from `8` to `1`.
 
 This package is not yet part of the official Marinara Agents catalog. Keep a backup of `packages/server/data/capability-packages/installed.json` before manually changing a local installation.
+
+## Clear-speaker Roleplay preset
+
+Import `presets/immersive-rp-clear-speakers.json` from **Presets → Import preset** and select **Immersive RP - Clear Speakers** for a Roleplay chat. It keeps the player's Persona exclusively under user control, requires an exact speaker for every spoken line, and separates dialogue from narration, actions, and NPC thoughts. NPC Archivist-managed chats render valid speaker lines with the matching saved portrait.
 
 ## How it behaves
 
