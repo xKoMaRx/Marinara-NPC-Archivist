@@ -14,6 +14,8 @@ Nothing is saved without approval. Every proposal opens in an editable window wh
 - Automatic AI avatar generation after approval, with a configurable image connection
 - Automatically activates approved NPCs when they participate in the scene
 - Automatically deactivates managed NPCs after they clearly leave, and reactivates them when they return
+- Shows the current speaker's portrait beside attributed Roleplay dialogue
+- Keeps spoken dialogue visually separate from narration, actions, and internal thoughts
 - Never changes the participation of characters that NPC Archivist did not create
 - Card creation remains successful if avatar generation fails
 - Configurable cadence; the default is every 8 user/assistant messages
@@ -35,7 +37,7 @@ Nothing is saved without approval. Every proposal opens in an editable window wh
 
 1. Apply the patches in `patches/` in numeric order to a Marinara Engine checkout based on the compatible `staging` revision.
 2. Build Marinara Engine with `pnpm install` and `pnpm check`.
-3. Install `dist/npc-archivist-0.3.0.zip` as a local capability package.
+3. Install `dist/npc-archivist-0.4.0.zip` as a local capability package.
 4. Restart Marinara Engine.
 5. Open a Roleplay chat and select **Chat Settings → Agents → Writer Agents → NPC Archivist**.
 6. Choose a model connection and an image-generation connection. For a quick test, change the run interval from `8` to `1`.

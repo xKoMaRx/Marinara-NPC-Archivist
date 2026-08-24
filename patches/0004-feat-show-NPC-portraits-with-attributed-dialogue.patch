@@ -1,0 +1,309 @@
+From b9bba557009ec1291ef13c542c3fccd36bb1c2c9 Mon Sep 17 00:00:00 2001
+From: xKoMaRx <22979154+xKoMaRx@users.noreply.github.com>
+Date: Mon, 24 Aug 2026 19:21:45 +0200
+Subject: [PATCH] feat: show NPC portraits with attributed dialogue
+
+---
+ CHANGELOG.md                                  |  2 +-
+ .../src/components/chat/ChatMessage.tsx       | 70 ++++++++++++++++++-
+ packages/server/src/routes/chats.routes.ts    | 29 +++++++-
+ packages/server/src/routes/generate.routes.ts | 18 ++++-
+ .../routes/generate/generate-route-utils.ts   |  7 ++
+ 5 files changed, 119 insertions(+), 7 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index b6b58b256..d759291ec 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,7 +6,7 @@ This file is the release-notes source of truth for Marinara Engine. Reuse these
+ 
+ ### Added
+ 
+-- Added the optional NPC Archivist Agent workflow: grounded Roleplay, summary, lorebook, and tracker context can now produce editable Character Card V2 proposals, while duplicate checks and an explicit review modal keep new identities out of the library until the user approves them; approved cards can automatically receive an AI-generated avatar, join the current chat, and become inactive when they leave the scene (#5456, Pasta-Devs/Marinara-Agents#532).
++- Added the optional NPC Archivist Agent workflow: grounded Roleplay, summary, lorebook, and tracker context can now produce editable Character Card V2 proposals, while duplicate checks and an explicit review modal keep new identities out of the library until the user approves them; approved cards can automatically receive an AI-generated avatar, join the current chat, become inactive when they leave the scene, and render attributed dialogue with the current speaker's portrait separated from narration and thoughts (#5456, Pasta-Devs/Marinara-Agents#532).
+ - Active Memory Nag packages now get a standalone Roleplay Agents settings section; inactive Memory Nag remains in Tracker Agents for initial setup and tracker scheduling (#5440, Pasta-Devs/Marinara-Agents#518).
+ - Pull requests and scheduled security audits now run the focused import, sandbox, host-authentication, and runtime-integrity regression lane, while the new security policy provides private vulnerability reporting without changing Marinara's local-first capabilities (#5436).
+ - Game setup's Review Starting Widgets step can now add, rename, re-icon, retype, duplicate, and fully edit proposed widgets before the first turn (#5426).
+diff --git a/packages/client/src/components/chat/ChatMessage.tsx b/packages/client/src/components/chat/ChatMessage.tsx
+index af5b5d5ed..305b3e971 100644
+--- a/packages/client/src/components/chat/ChatMessage.tsx
++++ b/packages/client/src/components/chat/ChatMessage.tsx
+@@ -922,6 +922,12 @@ const SPEAKER_TAG_RE = /<speaker="([^"]*)">([\s\S]*?)<\/speaker>/g;
+ const INLINE_MARKDOWN_CONTAINER_RE =
+   /\*\*\*[\s\S]+?\*\*\*|\*\*[\s\S]+?\*\*|__[\s\S]+?__|(?<!\*)\*(?!\*)[\s\S]+?(?<!\*)\*(?!\*)|==[\s\S]+?==|~~[\s\S]+?~~|(?<![_\w])_[^_]+?_(?![_\w])/g;
+ 
++type SpeakerVisual = {
++  name: string;
++  avatarUrl: string | null;
++  avatarCrop?: AvatarCrop | null;
++};
++
+ function RoleplayThinkingDisclosure({
+   thinking,
+   summaryUnavailable,
+@@ -1027,6 +1033,7 @@ function renderWithSpeakerTags(
+   defaultDialogueColor: string | undefined,
+   speakerColorMap: Map<string, string> | undefined,
+   boldDialogue = true,
++  speakerVisualMap?: Map<string, SpeakerVisual>,
+ ): ReactNode[] {
+   const renderLine = (line: string, color = defaultDialogueColor) => highlightDialogue(line, color, boldDialogue);
+ 
+@@ -1048,8 +1055,40 @@ function renderWithSpeakerTags(
+     const speakerName = match[1]!;
+     const dialogue = match[2]!;
+     const speakerColor = speakerColorMap?.get(speakerName) ?? defaultDialogueColor;
+-    // Render the dialogue content (without the tags) using the speaker's color
+-    nodes.push(<span key={`s${key++}`}>{renderLine(dialogue, speakerColor)}</span>);
++    const speakerVisual = speakerVisualMap?.get(speakerName.trim().toLowerCase());
++    // Render tagged dialogue as a distinct speaker beat when NPC Archivist manages this chat.
++    nodes.push(
++      speakerVisual ? (
++        <span
++          key={`s${key++}`}
++          className="my-2 grid w-full grid-cols-[2.25rem_minmax(0,1fr)] items-start gap-2.5"
++          data-roleplay-speaker={speakerVisual.name}
++        >
++          {speakerVisual.avatarUrl ? (
++            <img
++              src={speakerVisual.avatarUrl}
++              alt={speakerVisual.name}
++              loading="lazy"
++              decoding="async"
++              className="h-9 w-9 rounded-full object-cover ring-1 ring-[var(--marinara-chat-chrome-panel-border)]"
++              style={getAvatarCropStyle(speakerVisual.avatarCrop)}
++            />
++          ) : (
++            <span className="mari-chrome-accent-tile flex h-9 w-9 items-center justify-center rounded-full ring-1 ring-[var(--marinara-chat-chrome-panel-border)]">
++              <Bot size="1rem" aria-hidden="true" />
++            </span>
++          )}
++          <span className="min-w-0">
++            <span className="mb-0.5 block text-[0.6875rem] font-bold text-[var(--marinara-chat-chrome-text)]">
++              {speakerVisual.name}
++            </span>
++            <span className="block">{renderLine(dialogue, speakerColor)}</span>
++          </span>
++        </span>
++      ) : (
++        <span key={`s${key++}`}>{renderLine(dialogue, speakerColor)}</span>
++      ),
++    );
+     lastIndex = match.index + match[0].length;
+   }
+ 
+@@ -1544,6 +1583,7 @@ function renderContent(
+   galleryIndex?: ChatGalleryIndex | null,
+   nameColorMap?: Map<string, string> | null,
+   textShadow?: string,
++  speakerVisualMap?: Map<string, SpeakerVisual>,
+ ): ReactNode {
+   // Portable card://self/gallery refs resolve to the speaking character before
+   // any rendering, covering both the markdown branch and the embedded-HTML
+@@ -1564,7 +1604,7 @@ function renderContent(
+   // interfere with paragraph splitting or trigger the HTML path.
+   if (!isHtmlPath) {
+     const markdownResult = renderMarkdownBlocks(normalized, (seg, _kp) =>
+-      renderWithSpeakerTags(seg, dialogueColor, speakerColorMap, boldDialogue),
++      renderWithSpeakerTags(seg, dialogueColor, speakerColorMap, boldDialogue, speakerVisualMap),
+     );
+     if (nameColorMap && nameColorMap.size > 0) {
+       return colorNamesInNodes(markdownResult, nameColorMap, textShadow);
+@@ -2581,6 +2621,24 @@ export const ChatMessage = memo(function ChatMessage({
+     return map.size > 0 ? map : undefined;
+   }, [personaInfo?.dialogueColor, personaInfo?.name, scopedCharacterMap]);
+ 
++  const speakerVisualMap = useMemo(() => {
++    const metadata = parseChatMetadata(activeChatMetadata);
++    const managedIds = Array.isArray(metadata.npcArchivistManagedCharacterIds)
++      ? metadata.npcArchivistManagedCharacterIds.filter((id: unknown): id is string => typeof id === "string")
++      : [];
++    if (managedIds.length === 0 || !scopedCharacterMap) return undefined;
++
++    const map = new Map<string, SpeakerVisual>();
++    for (const [, info] of scopedCharacterMap) {
++      const visual = { name: info.name, avatarUrl: info.avatarUrl, avatarCrop: info.avatarCrop };
++      for (const name of [info.name, info.convoDisplayName, ...(info.nameAliases ?? [])]) {
++        const key = name?.trim().toLowerCase();
++        if (key) map.set(key, visual);
++      }
++    }
++    return map.size > 0 ? map : undefined;
++  }, [activeChatMetadata, scopedCharacterMap]);
++
+   // Merged group chat: cycling avatars + cycling name color
+   const mergedCharacterIds = useMemo(
+     () => mergedGroupCharacterIds ?? chatCharacterIds ?? [],
+@@ -2705,6 +2763,7 @@ export const ChatMessage = memo(function ChatMessage({
+       galleryIndex,
+       nameColorMap,
+       textShadowStr,
++      speakerVisualMap,
+     );
+   }, [
+     text,
+@@ -2717,6 +2776,7 @@ export const ChatMessage = memo(function ChatMessage({
+     galleryIndex,
+     nameColorMap,
+     textShadowStr,
++    speakerVisualMap,
+   ]);
+   const renderStreamingText = useCallback(
+     (streamText: string) =>
+@@ -2731,6 +2791,7 @@ export const ChatMessage = memo(function ChatMessage({
+         galleryIndex,
+         nameColorMap,
+         textShadowStr,
++        speakerVisualMap,
+       ),
+     [
+       boldDialogue,
+@@ -2742,6 +2803,7 @@ export const ChatMessage = memo(function ChatMessage({
+       speakerColorMap,
+       nameColorMap,
+       textShadowStr,
++      speakerVisualMap,
+     ],
+   );
+ 
+@@ -2761,6 +2823,7 @@ export const ChatMessage = memo(function ChatMessage({
+             galleryIndex,
+             nameColorMap,
+             textShadowStr,
++            speakerVisualMap,
+           )
+         : null,
+     [
+@@ -2774,6 +2837,7 @@ export const ChatMessage = memo(function ChatMessage({
+       galleryIndex,
+       nameColorMap,
+       textShadowStr,
++      speakerVisualMap,
+     ],
+   );
+   const translationDisplayOnly = useMemo(
+diff --git a/packages/server/src/routes/chats.routes.ts b/packages/server/src/routes/chats.routes.ts
+index ffa2c5558..d921e5e85 100644
+--- a/packages/server/src/routes/chats.routes.ts
++++ b/packages/server/src/routes/chats.routes.ts
+@@ -110,6 +110,7 @@ import {
+   shouldEnableAgentsForGeneration,
+   formatConversationInstructionsForWrap,
+   injectIntoOutputFormatOrLastUser,
++  buildNpcArchivistDialogueFormatInstruction,
+   normalizePromptWrapFormat,
+   parseGameStateRow,
+   stripSpeakerTagsExceptLastAssistant,
+@@ -2909,8 +2910,18 @@ export async function chatsRoutes(app: FastifyInstance) {
+             chatMode === "conversation" ? "merged" : ((chatMeta.groupChatMode as string) ?? "merged");
+           const groupSpeakerColors =
+             chatMeta.groupSpeakerColors === true || (chatMode === "conversation" && isGroupChat);
+-
+-          if (isGroupChat && groupChatMode === "merged" && groupSpeakerColors && chatMode !== "conversation") {
++          const npcArchivistDialogueFormatting =
++            chatMode === "roleplay" &&
++            Array.isArray(chatMeta.npcArchivistManagedCharacterIds) &&
++            chatMeta.npcArchivistManagedCharacterIds.length > 0;
++
++          if (
++            isGroupChat &&
++            groupChatMode === "merged" &&
++            groupSpeakerColors &&
++            chatMode !== "conversation" &&
++            !npcArchivistDialogueFormatting
++          ) {
+             // Fetch character names for the example
+             const charNames: string[] = [];
+             for (const cid of characterIds) {
+@@ -2929,6 +2940,20 @@ export async function chatsRoutes(app: FastifyInstance) {
+             injectIntoOutputFormatOrLastUser(assembled.messages, instructionBlock, { indent: true });
+           }
+ 
++          if (npcArchivistDialogueFormatting) {
++            const charNames: string[] = [];
++            for (const cid of characterIds) {
++              const charRow = await charStore.getById(cid);
++              if (!charRow) continue;
++              const charData = JSON.parse(charRow.data as string);
++              charNames.push(charData.name ?? "Unknown");
++            }
++            const instruction = buildNpcArchivistDialogueFormatInstruction(charNames);
++            const wrapFmt = (preset as any).wrapFormat || "xml";
++            const instructionBlock = wrapFmt === "markdown" ? `\n## Character Dialogue\n${instruction}` : instruction;
++            injectIntoOutputFormatOrLastUser(assembled.messages, instructionBlock, { indent: true });
++          }
++
+           // ── Fallback: inject character & persona info if the preset didn't include them ──
+           const wrapFormat = ((preset as any).wrapFormat as "xml" | "markdown" | "none") || "xml";
+           const allContent = assembled.messages.map((m) => m.content).join("\n");
+diff --git a/packages/server/src/routes/generate.routes.ts b/packages/server/src/routes/generate.routes.ts
+index 2a5950392..75e99d0d6 100644
+--- a/packages/server/src/routes/generate.routes.ts
++++ b/packages/server/src/routes/generate.routes.ts
+@@ -261,6 +261,7 @@ import {
+   computeSummaryMessageRange,
+   selectRollingSummaryMessages,
+   injectIntoOutputFormatOrLastUser,
++  buildNpcArchivistDialogueFormatInstruction,
+   getMessageConversationStartCharacterIds,
+   getMessageHiddenFromAICharacterIds,
+   isManualTrackerCharacterId,
+@@ -3882,6 +3883,10 @@ export async function generateRoutes(app: FastifyInstance) {
+         // Auto-enable speaker colors for conversation mode groups (system prompt already requests tags)
+         const groupSpeakerColors = chatMeta.groupSpeakerColors === true || (chatMode === "conversation" && isGroupChat);
+         const groupTurnPromptEnabled = chatMeta.groupTurnPromptEnabled !== false;
++        const npcArchivistDialogueFormatting =
++          chatMode === "roleplay" &&
++          Array.isArray(chatMeta.npcArchivistManagedCharacterIds) &&
++          chatMeta.npcArchivistManagedCharacterIds.length > 0;
+ 
+         if (isGroupChat && chatMode !== "conversation") {
+           // Keep one concrete tagged assistant example while trimming redundant
+@@ -3893,7 +3898,12 @@ export async function generateRoutes(app: FastifyInstance) {
+           // Inject group chat instructions at the end of the last user message
+           const groupInstructions: string[] = [];
+ 
+-          if (groupChatMode === "merged" && groupSpeakerColors && chatMode !== "conversation") {
++          if (
++            groupChatMode === "merged" &&
++            groupSpeakerColors &&
++            chatMode !== "conversation" &&
++            !npcArchivistDialogueFormatting
++          ) {
+             const charNames = charInfo.map((c) => c.name);
+             groupInstructions.push(
+               `- Since this is a group chat, wrap each character's dialogue in <speaker="name"> tags. Tags can appear inline with narration, they don't need to be on separate lines. Example: <speaker="${charNames[0] ?? "John"}">"Hello there,"</speaker> [action beat/dialogue tag].`,
+@@ -3909,6 +3919,12 @@ export async function generateRoutes(app: FastifyInstance) {
+           }
+         }
+ 
++        if (npcArchivistDialogueFormatting) {
++          const instruction = buildNpcArchivistDialogueFormatInstruction(charInfo.map((character) => character.name));
++          const instructionBlock = wrapFormat === "markdown" ? `\n## Character Dialogue\n${instruction}` : instruction;
++          injectIntoOutputFormatOrLastUser(finalMessages, instructionBlock, { indent: true });
++        }
++
+         finalMessages = injectOwnerSpatialPrompt(finalMessages, ownerSpatialProjection);
+ 
+         // Get current game state (if any)
+diff --git a/packages/server/src/routes/generate/generate-route-utils.ts b/packages/server/src/routes/generate/generate-route-utils.ts
+index 9a0c34ed0..a650f363a 100644
+--- a/packages/server/src/routes/generate/generate-route-utils.ts
++++ b/packages/server/src/routes/generate/generate-route-utils.ts
+@@ -1346,6 +1346,13 @@ export function injectIntoOutputFormatOrLastUser(
+   messages[lastIdx] = { ...target, content: target.content + "\n\n" + block };
+ }
+ 
++export function buildNpcArchivistDialogueFormatInstruction(characterNames: string[]): string {
++  const names = characterNames.map((name) => name.trim()).filter(Boolean);
++  const exampleName = names[0] ?? "Character";
++  const available = names.length > 0 ? ` Available speakers: ${names.join(", ")}. Use their exact names.` : "";
++  return `- Keep narration, actions, scene description, and internal thoughts outside speaker tags, each in its own paragraph. Wrap only spoken dialogue in <speaker="name">...</speaker>, using a separate tag whenever the speaker changes. Example:\nNarration or internal thought.\n\n<speaker="${exampleName}">"Spoken dialogue."</speaker>${available}`;
++}
++
+ /**
+  * Remove speaker wrappers from older group-chat history while preserving the
+  * latest assistant turn as a concrete formatting example for the model.
+-- 
+2.53.0.windows.2
+
